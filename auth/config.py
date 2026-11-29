@@ -17,6 +17,9 @@ class AuthSettings(BaseSettings):
     CENTRAL_SUPABASE_SERVICE_ROLE_KEY: str | None = None   # solo backend, sellada
     CENTRAL_SUPABASE_JWT_SECRET: str | None = None           # legacy HS256; vacío si RS256/ES256
 
+    BRANDING_BUCKET: str = "tenant-logos"
+    MAX_LOGO_MB: int = 2
+
     # ── Frontend y cookies ────────────────────────────────────────────
     FRONTEND_URL: str = "http://localhost:3000"
     API_URL: str = "http://localhost:8001"

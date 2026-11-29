@@ -69,6 +69,7 @@ from routes.admin_routes import router as admin_router
 from routes.dashboard_routes import router as dashboard_router
 from routes.metrics_routes import router as metrics_router
 from routes.public_routes import router as public_router
+from routes.branding_routes import router as branding_router
 
 app = FastAPI(
     title="LeyIA Central",
@@ -123,6 +124,7 @@ app.include_router(admin_router)
 app.include_router(dashboard_router)
 app.include_router(metrics_router)
 app.include_router(public_router)
+app.include_router(branding_router)
 
 
 def _list_api_routes() -> List[Dict[str, Any]]:
