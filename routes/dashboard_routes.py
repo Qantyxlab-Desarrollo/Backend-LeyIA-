@@ -4,6 +4,7 @@
 
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from fastapi import APIRouter, Depends, HTTPException, Path, Query  # + HTTPException, Path
@@ -32,6 +33,8 @@ from services.dashboard_service import (
     health_semantic_service,
     get_conv_threads_service,
     get_conv_thread_detail_service,
+    ack_followup_reactivation_service,
+    get_followup_reactivations_pending_service,
 )
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -253,6 +256,36 @@ async def conversations_threads(
     return await get_conv_threads_service(
         tenant, range, status, canal, q, include_test, limite, offset
     )
+
+
+@router.get(
+    "/conversations/followup-reactivations/pending",
+    response_model=Dict[str, Any],
+)
+async def followup_reactivations_pending(
+    limite: int = Query(100, ge=1, le=500),
+    tenant: TenantContext = Depends(get_tenant_context),
+):
+    """Alertas pendientes de conversaciones reactivadas por follow-up."""
+    return await get_followup_reactivations_pending_service(
+        tenant,
+        limite,
+    )
+
+
+@router.post(
+    "/conversations/{conversation_id}/followup-reactivation/ack",
+    response_model=Dict[str, Any],
+)
+async def ack_followup_reactivation(
+    conversation_id: UUID,
+    tenant: TenantContext = Depends(get_tenant_context),
+):
+    """Reconoce una alerta de reactivación pendiente."""
+    result = await ack_followup_reactivation_service(tenant, conversation_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="No hay una alerta de reactivación pendiente")
+    return result
 
 
 @router.get("/conversations/threads/{thread_id}", response_model=Dict[str, Any])

@@ -23,10 +23,13 @@
 import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from auth.tenancy import TenantContext
 from core.tenant_db import (
+    TENANT_ACQUIRE_TIMEOUT,
+    get_tenant_manager,
     tenant_cache,
     tenant_fetch_raw,
     tenant_fetchrow_raw,
@@ -1064,6 +1067,36 @@ async def get_conv_summary_service(
 #                                        channel_norm/status_norm)
 #   • semantic.v_conversation_messages  (mensajes con role_norm, orden ASC)
 # ============================================================================
+SQL_FOLLOWUP_REACTIVATIONS_PENDING = """
+    SELECT
+        id::text AS conversation_id,
+        thread_id,
+        status,
+        category,
+        followup_reactivation_alert_at,
+        followup_reactivation_followup_id::text AS followup_id,
+        followup_reactivation_source_conversation_id::text
+            AS source_conversation_id
+    FROM public.conversations
+    WHERE followup_reactivation_alert_at IS NOT NULL
+      AND followup_reactivation_ack_at IS NULL
+    ORDER BY followup_reactivation_alert_at DESC
+    LIMIT $1
+"""
+
+
+SQL_ACK_FOLLOWUP_REACTIVATION = """
+    UPDATE public.conversations
+    SET followup_reactivation_ack_at = now()
+    WHERE id = CAST($1 AS uuid)
+      AND followup_reactivation_alert_at IS NOT NULL
+      AND followup_reactivation_ack_at IS NULL
+    RETURNING
+        id::text AS conversation_id,
+        followup_reactivation_ack_at
+"""
+
+
 SQL_CONV_THREADS_COUNT = """
     SELECT COUNT(*)::int AS total
     FROM semantic.v_conversation_threads
@@ -1099,6 +1132,49 @@ SQL_CONV_THREAD_MESSAGES_COUNT = """
     FROM semantic.v_conversation_messages
     WHERE thread_id = $1
 """
+
+
+async def get_followup_reactivations_pending_service(
+    tenant: TenantContext,
+    limite: int = 100,
+) -> Dict[str, Any]:
+    """
+    Alertas de reactivación pendientes de revisión.
+
+    Sin caché: el frontend debe reflejar inmediatamente tanto nuevas
+    reactivaciones como alertas reconocidas.
+    """
+    limite = max(1, min(500, limite))
+
+    rows = await tenant_fetch_raw(
+        tenant,
+        SQL_FOLLOWUP_REACTIVATIONS_PENDING,
+        limite,
+        schema="public",
+        label="followup_reactivations_pending",
+    )
+
+    items = _rows_to_dicts(rows)
+
+    return {
+        "total": len(items),
+        "rows": items,
+    }
+
+
+async def ack_followup_reactivation_service(
+    tenant: TenantContext,
+    conversation_id: UUID,
+) -> Optional[Dict[str, Any]]:
+    """Reconoce una alerta pendiente en la base de datos del tenant."""
+    manager = await get_tenant_manager()
+    pool = await manager.get_pool(tenant.tenant_id)
+
+    async with pool.acquire(timeout=TENANT_ACQUIRE_TIMEOUT) as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(SQL_ACK_FOLLOWUP_REACTIVATION, conversation_id)
+
+    return _row_to_dict(row)
 
 
 async def get_conv_threads_service(
